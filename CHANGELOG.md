@@ -4,6 +4,28 @@ All notable changes, architectural updates, and release bumps are documented in 
 
 ---
 
+## [1.001] — 2026-10-29 (Global Specialization Tags & App Icon Upgrade)
+
+### Added
+- **Global Specialization Tags System**:
+  - `GlobalTagEntity`: Represents clinical specializations (`Cardiology`, `Pedia`, `ENT`, `Gastro`, `Pulmo`, `General Med`).
+  - `KeywordTagCrossRef`: Relational many-to-many join table allowing multi-specialization drug indexing.
+  - Room Database upgraded to schema version `2` with pre-populated medical tags.
+- **Top Tabbed Navigation Structure**:
+  - Horizontally scrollable pill tabs directly underneath the top app bar (`[All]`, `[Cardiology]`, `[Pedia]`, `[ENT]`, `[Gastro]`, `[Pulmo]`, `[+ Tag]`).
+  - Active tab highlighting and quick switching between departments.
+  - `+ Tag` modal dialog to create custom clinical tags on the fly.
+- **Scoped Specialization Search**:
+  - When a tag is active, the search box switches to scoped mode (*"Search inside Cardiology..."*).
+  - Autocomplete query suggestions are scoped strictly to keywords tagged under that specialization.
+  - Red "All" directory list dynamically filters to the active tag.
+- **Shortlisted App Icon Applied**:
+  - High-resolution 512x512 medical logo generated into mipmap launcher icons (`ic_launcher.png`, `ic_launcher_round.png`) across all densities (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`).
+- **Enhanced JSON Backup & Restore**:
+  - Database JSON export/import upgraded to version 2, serializing `tags` and `keyword_tag_links` alongside graph nodes and edges.
+
+---
+
 ## [1.000] — 2026-10-29 (Initial Stable Release)
 
 ### Added

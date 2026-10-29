@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.model.IndirectConnection
 import com.vinyasvastha.opdmemory.data.repository.KeywordRepository
@@ -15,6 +16,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -36,16 +39,28 @@ class OPDViewModel(
     private val _focusedKeyword = MutableStateFlow<KeywordEntity?>(null)
     val focusedKeyword: StateFlow<KeywordEntity?> = _focusedKeyword.asStateFlow()
 
-    // Autocomplete suggestions for search input
+    // Global Specialization Tags
+    private val _selectedGlobalTag = MutableStateFlow<GlobalTagEntity?>(null)
+    val selectedGlobalTag: StateFlow<GlobalTagEntity?> = _selectedGlobalTag.asStateFlow()
+
+    val globalTags: StateFlow<List<GlobalTagEntity>> = repository.getAllGlobalTags()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Autocomplete suggestions scoped by selected tag
     @OptIn(ExperimentalCoroutinesApi::class)
-    val autocompleteSuggestions: StateFlow<List<KeywordEntity>> = _searchQuery
-        .flatMapLatest { query ->
-            if (query.isBlank()) {
-                flowOf(emptyList())
+    val autocompleteSuggestions: StateFlow<List<KeywordEntity>> = combine(_searchQuery, _selectedGlobalTag) { query, tag ->
+        Pair(query, tag)
+    }.flatMapLatest { (query, tag) ->
+        if (query.isBlank()) {
+            if (tag != null) repository.getKeywordsInTag(tag.id) else flowOf(emptyList())
+        } else {
+            if (tag != null) {
+                repository.searchKeywordsInTag(tag.id, query)
             } else {
                 repository.searchKeywords(query)
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Box 1: Direct Connections for the focused keyword
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,15 +86,23 @@ class OPDViewModel(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
-    // All keywords list for directory view
-    val allKeywords: StateFlow<List<KeywordEntity>> = repository.getAllKeywords()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // All keywords list for directory view, filtered by tag if selected
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allKeywords: StateFlow<List<KeywordEntity>> = _selectedGlobalTag
+        .flatMapLatest { tag ->
+            if (tag != null) {
+                repository.getKeywordsInTag(tag.id)
+            } else {
+                repository.getAllKeywords()
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Dialog & UI Visibility states
     val showLinkDialog = MutableStateFlow(false)
     val showPhotoDialog = MutableStateFlow(false)
     val showBackupDialog = MutableStateFlow(false)
     val showAllKeywordsDialog = MutableStateFlow(false)
+    val showCreateTagDialog = MutableStateFlow(false)
     val photoViewerKeyword = MutableStateFlow<KeywordEntity?>(null)
     val backupMessage = MutableStateFlow<String?>(null)
     val isBackupLoading = MutableStateFlow(false)
@@ -108,6 +131,29 @@ class OPDViewModel(
     fun clearSearch() {
         _searchQuery.value = ""
         _isSearchDropdownOpen.value = false
+    }
+
+    fun selectGlobalTag(tag: GlobalTagEntity?) {
+        _selectedGlobalTag.value = tag
+        if (tag != null) {
+            viewModelScope.launch {
+                val tagKeywords = repository.getKeywordsInTag(tag.id).firstOrNull() ?: emptyList()
+                if (tagKeywords.isNotEmpty()) {
+                    selectKeyword(tagKeywords.first())
+                }
+            }
+        }
+    }
+
+    fun createGlobalTag(name: String) {
+        viewModelScope.launch {
+            if (name.isNotBlank()) {
+                val tagId = repository.createGlobalTag(name)
+                val newTag = GlobalTagEntity(id = tagId, name = name.trim())
+                _selectedGlobalTag.value = newTag
+                showCreateTagDialog.value = false
+            }
+        }
     }
 
     fun closeDropdown() {

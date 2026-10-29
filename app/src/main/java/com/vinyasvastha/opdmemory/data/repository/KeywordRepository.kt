@@ -1,8 +1,10 @@
 package com.vinyasvastha.opdmemory.data.repository
 
 import com.vinyasvastha.opdmemory.data.dao.KeywordDao
+import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordLinkEntity
+import com.vinyasvastha.opdmemory.data.entity.KeywordTagCrossRef
 import com.vinyasvastha.opdmemory.data.model.IndirectConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -101,12 +103,55 @@ class KeywordRepository(private val dao: KeywordDao) {
         dao.deleteLink(nodeA, nodeB)
     }
 
+    // --- Global Specialization Tags ---
+
+    fun getAllGlobalTags(): Flow<List<GlobalTagEntity>> {
+        return dao.getAllGlobalTags()
+    }
+
+    suspend fun createGlobalTag(name: String, colorHex: String? = null): Long = withContext(Dispatchers.IO) {
+        val trimmed = name.trim()
+        val existing = dao.getTagByName(trimmed)
+        if (existing != null) {
+            existing.id
+        } else {
+            dao.insertGlobalTag(GlobalTagEntity(name = trimmed, colorHex = colorHex))
+        }
+    }
+
+    suspend fun assignTagToKeyword(keywordId: Long, tagId: Long) = withContext(Dispatchers.IO) {
+        dao.insertKeywordTag(KeywordTagCrossRef(keywordId = keywordId, tagId = tagId))
+    }
+
+    suspend fun removeTagFromKeyword(keywordId: Long, tagId: Long) = withContext(Dispatchers.IO) {
+        dao.deleteKeywordTag(keywordId, tagId)
+    }
+
+    fun getTagsForKeyword(keywordId: Long): Flow<List<GlobalTagEntity>> {
+        return dao.getTagsForKeyword(keywordId)
+    }
+
+    fun searchKeywordsInTag(tagId: Long, query: String): Flow<List<KeywordEntity>> {
+        val pattern = "%${query.trim()}%"
+        return dao.searchKeywordsInTag(tagId, pattern)
+    }
+
+    fun getKeywordsInTag(tagId: Long): Flow<List<KeywordEntity>> {
+        return dao.getKeywordsInTag(tagId)
+    }
+
+    suspend fun deleteGlobalTag(tagId: Long) = withContext(Dispatchers.IO) {
+        dao.deleteGlobalTagById(tagId)
+    }
+
     suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
         val keywords = dao.getAllKeywordsSnapshot()
         val links = dao.getAllLinksSnapshot()
+        val tags = dao.getAllGlobalTagsSnapshot()
+        val tagLinks = dao.getAllKeywordTagLinksSnapshot()
 
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("timestamp", System.currentTimeMillis())
 
         val keywordsArray = JSONArray()
@@ -130,6 +175,25 @@ class KeywordRepository(private val dao: KeywordDao) {
         }
         root.put("links", linksArray)
 
+        val tagsArray = JSONArray()
+        tags.forEach { t ->
+            val obj = JSONObject()
+            obj.put("id", t.id)
+            obj.put("name", t.name)
+            obj.put("color_hex", t.colorHex ?: JSONObject.NULL)
+            tagsArray.put(obj)
+        }
+        root.put("tags", tagsArray)
+
+        val tagLinksArray = JSONArray()
+        tagLinks.forEach { tl ->
+            val obj = JSONObject()
+            obj.put("keyword_id", tl.keywordId)
+            obj.put("tag_id", tl.tagId)
+            tagLinksArray.put(obj)
+        }
+        root.put("tag_links", tagLinksArray)
+
         root.toString(2)
     }
 
@@ -138,6 +202,8 @@ class KeywordRepository(private val dao: KeywordDao) {
         val keywordsArray = root.getJSONArray("keywords")
         val linksArray = root.getJSONArray("links")
 
+        dao.clearAllKeywordTagLinks()
+        dao.clearAllGlobalTags()
         dao.clearAllLinks()
         dao.clearAllKeywords()
 
@@ -161,5 +227,30 @@ class KeywordRepository(private val dao: KeywordDao) {
             linkList.add(KeywordLinkEntity(nodeAId = nodeA, nodeBId = nodeB))
         }
         dao.insertLinks(linkList)
+
+        if (root.has("tags")) {
+            val tagsArray = root.getJSONArray("tags")
+            val tagList = mutableListOf<GlobalTagEntity>()
+            for (i in 0 until tagsArray.length()) {
+                val obj = tagsArray.getJSONObject(i)
+                val id = obj.getLong("id")
+                val name = obj.getString("name")
+                val color = if (obj.isNull("color_hex")) null else obj.getString("color_hex")
+                tagList.add(GlobalTagEntity(id = id, name = name, colorHex = color))
+            }
+            dao.insertGlobalTags(tagList)
+        }
+
+        if (root.has("tag_links")) {
+            val tagLinksArray = root.getJSONArray("tag_links")
+            val tagLinkList = mutableListOf<KeywordTagCrossRef>()
+            for (i in 0 until tagLinksArray.length()) {
+                val obj = tagLinksArray.getJSONObject(i)
+                val kwId = obj.getLong("keyword_id")
+                val tId = obj.getLong("tag_id")
+                tagLinkList.add(KeywordTagCrossRef(keywordId = kwId, tagId = tId))
+            }
+            dao.insertKeywordTags(tagLinkList)
+        }
     }
 }

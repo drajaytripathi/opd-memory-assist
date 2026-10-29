@@ -48,12 +48,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.filled.FormatListBulleted
+import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.ui.screens.components.DirectConnectionsBox
+import com.vinyasvastha.opdmemory.ui.screens.components.GlobalTagsBar
 import com.vinyasvastha.opdmemory.ui.screens.components.IndirectClustersBox
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AccentRed
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AllKeywordsDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.BackupDialog
+import com.vinyasvastha.opdmemory.ui.screens.dialogs.CreateTagDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.LinkKeywordDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.PhotoCaptureDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.PhotoViewerDialog
@@ -81,6 +84,9 @@ fun MainScreen(viewModel: OPDViewModel) {
     val showBackupDialog by viewModel.showBackupDialog.collectAsState()
     val showAllKeywordsDialog by viewModel.showAllKeywordsDialog.collectAsState()
     val allKeywordsList by viewModel.allKeywords.collectAsState()
+    val selectedGlobalTag by viewModel.selectedGlobalTag.collectAsState()
+    val globalTagsList by viewModel.globalTags.collectAsState()
+    val showCreateTagDialog by viewModel.showCreateTagDialog.collectAsState()
     val photoViewerKeyword by viewModel.photoViewerKeyword.collectAsState()
     val isBackupLoading by viewModel.isBackupLoading.collectAsState()
     val backupMessage by viewModel.backupMessage.collectAsState()
@@ -88,12 +94,20 @@ fun MainScreen(viewModel: OPDViewModel) {
     Scaffold(
         containerColor = DarkBackground,
         topBar = {
-            TopAppBar(
-                onAllKeywordsClick = { viewModel.showAllKeywordsDialog.value = true },
-                onPhotoClick = { viewModel.showPhotoDialog.value = true },
-                onSyncClick = { viewModel.showBackupDialog.value = true },
-                onLinkClick = { viewModel.showLinkDialog.value = true }
-            )
+            Column {
+                TopAppBar(
+                    onAllKeywordsClick = { viewModel.showAllKeywordsDialog.value = true },
+                    onPhotoClick = { viewModel.showPhotoDialog.value = true },
+                    onSyncClick = { viewModel.showBackupDialog.value = true },
+                    onLinkClick = { viewModel.showLinkDialog.value = true }
+                )
+                GlobalTagsBar(
+                    tags = globalTagsList,
+                    selectedTag = selectedGlobalTag,
+                    onSelectTag = { tag -> viewModel.selectGlobalTag(tag) },
+                    onAddTagClick = { viewModel.showCreateTagDialog.value = true }
+                )
+            }
         },
         bottomBar = {
             BottomStatusBar()
@@ -179,6 +193,7 @@ fun MainScreen(viewModel: OPDViewModel) {
             // Google-Style Search Bar with Autocomplete Dropdown (Floats above content)
             SearchBarSection(
                 query = searchQuery,
+                selectedTag = selectedGlobalTag,
                 onQueryChange = { viewModel.onSearchQueryChanged(it) },
                 onClear = { viewModel.clearSearch() },
                 isDropdownOpen = isDropdownOpen,
@@ -243,6 +258,13 @@ fun MainScreen(viewModel: OPDViewModel) {
             },
             onDeleteKeyword = { id -> viewModel.deleteKeyword(id) },
             onDismiss = { viewModel.showAllKeywordsDialog.value = false }
+        )
+    }
+
+    if (showCreateTagDialog) {
+        CreateTagDialog(
+            onDismiss = { viewModel.showCreateTagDialog.value = false },
+            onSaveTag = { name -> viewModel.createGlobalTag(name) }
         )
     }
 }
@@ -363,6 +385,7 @@ private fun TopAppBar(
 @Composable
 private fun SearchBarSection(
     query: String,
+    selectedTag: GlobalTagEntity?,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     isDropdownOpen: Boolean,
@@ -371,11 +394,17 @@ private fun SearchBarSection(
     onAddNewKeyword: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val placeholderText = if (selectedTag != null) {
+        "Search inside ${selectedTag.name}..."
+    } else {
+        "Search disease, drug, sign, symptom..."
+    }
+
     Column(modifier = modifier) {
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Search disease, drug, sign, symptom...", color = TextMuted, fontSize = 13.sp) },
+            placeholder = { Text(placeholderText, color = TextMuted, fontSize = 13.sp) },
             leadingIcon = {
                 Icon(Icons.Default.Search, contentDescription = "Search", tint = TextMuted, modifier = Modifier.size(18.dp))
             },

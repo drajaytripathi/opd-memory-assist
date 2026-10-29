@@ -6,8 +6,10 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordLinkEntity
+import com.vinyasvastha.opdmemory.data.entity.KeywordTagCrossRef
 import com.vinyasvastha.opdmemory.data.model.IndirectConnection
 import kotlinx.coroutines.flow.Flow
 
@@ -105,4 +107,80 @@ interface KeywordDao {
 
     @Query("DELETE FROM keywords")
     suspend fun clearAllKeywords()
+
+    // --- Global Specialization Tags ---
+
+    @Query("SELECT * FROM global_tags ORDER BY name ASC")
+    fun getAllGlobalTags(): Flow<List<GlobalTagEntity>>
+
+    @Query("SELECT * FROM global_tags ORDER BY name ASC")
+    suspend fun getAllGlobalTagsSnapshot(): List<GlobalTagEntity>
+
+    @Query("SELECT * FROM keyword_tag_links")
+    suspend fun getAllKeywordTagLinksSnapshot(): List<KeywordTagCrossRef>
+
+    @Query("SELECT * FROM global_tags WHERE LOWER(name) = LOWER(:name) LIMIT 1")
+    suspend fun getTagByName(name: String): GlobalTagEntity?
+
+    @Query("SELECT * FROM global_tags WHERE id = :id LIMIT 1")
+    suspend fun getTagById(id: Long): GlobalTagEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGlobalTag(tag: GlobalTagEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertGlobalTags(tags: List<GlobalTagEntity>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertKeywordTag(crossRef: KeywordTagCrossRef)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertKeywordTags(crossRefs: List<KeywordTagCrossRef>)
+
+    @Query("DELETE FROM keyword_tag_links WHERE keyword_id = :keywordId AND tag_id = :tagId")
+    suspend fun deleteKeywordTag(keywordId: Long, tagId: Long)
+
+    @Query("DELETE FROM keyword_tag_links WHERE keyword_id = :keywordId")
+    suspend fun clearTagsForKeyword(keywordId: Long)
+
+    @Query("""
+        SELECT t.* FROM global_tags t
+        INNER JOIN keyword_tag_links kt ON kt.tag_id = t.id
+        WHERE kt.keyword_id = :keywordId
+        ORDER BY t.name ASC
+    """)
+    fun getTagsForKeyword(keywordId: Long): Flow<List<GlobalTagEntity>>
+
+    @Query("""
+        SELECT t.* FROM global_tags t
+        INNER JOIN keyword_tag_links kt ON kt.tag_id = t.id
+        WHERE kt.keyword_id = :keywordId
+        ORDER BY t.name ASC
+    """)
+    suspend fun getTagsForKeywordSnapshot(keywordId: Long): List<GlobalTagEntity>
+
+    @Query("""
+        SELECT k.* FROM keywords k
+        INNER JOIN keyword_tag_links kt ON kt.keyword_id = k.id
+        WHERE kt.tag_id = :tagId AND k.title LIKE :queryPattern
+        ORDER BY k.title ASC LIMIT 30
+    """)
+    fun searchKeywordsInTag(tagId: Long, queryPattern: String): Flow<List<KeywordEntity>>
+
+    @Query("""
+        SELECT k.* FROM keywords k
+        INNER JOIN keyword_tag_links kt ON kt.keyword_id = k.id
+        WHERE kt.tag_id = :tagId
+        ORDER BY k.title ASC
+    """)
+    fun getKeywordsInTag(tagId: Long): Flow<List<KeywordEntity>>
+
+    @Query("DELETE FROM global_tags WHERE id = :id")
+    suspend fun deleteGlobalTagById(id: Long)
+
+    @Query("DELETE FROM keyword_tag_links")
+    suspend fun clearAllKeywordTagLinks()
+
+    @Query("DELETE FROM global_tags")
+    suspend fun clearAllGlobalTags()
 }

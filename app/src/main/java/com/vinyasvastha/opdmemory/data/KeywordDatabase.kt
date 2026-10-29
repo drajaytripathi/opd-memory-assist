@@ -6,15 +6,22 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.vinyasvastha.opdmemory.data.dao.KeywordDao
+import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordLinkEntity
+import com.vinyasvastha.opdmemory.data.entity.KeywordTagCrossRef
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Database(
-    entities = [KeywordEntity::class, KeywordLinkEntity::class],
-    version = 1,
+    entities = [
+        KeywordEntity::class,
+        KeywordLinkEntity::class,
+        GlobalTagEntity::class,
+        KeywordTagCrossRef::class
+    ],
+    version = 2,
     exportSchema = false
 )
 abstract class KeywordDatabase : RoomDatabase() {
@@ -32,6 +39,7 @@ abstract class KeywordDatabase : RoomDatabase() {
                     KeywordDatabase::class.java,
                     "opd_memory.db"
                 )
+                    .fallbackToDestructiveMigration()
                     .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance
@@ -115,6 +123,40 @@ abstract class KeywordDatabase : RoomDatabase() {
                 val idB = idMap[b]
                 if (idA != null && idB != null && idA != idB) {
                     dao.insertLink(KeywordLinkEntity(nodeAId = idA, nodeBId = idB))
+                }
+            }
+
+            // Populate Default Global Specialization Tags
+            val defaultTags = listOf("Cardiology", "Pedia", "ENT", "Gastro", "Pulmo", "General Med")
+            val tagIdMap = mutableMapOf<String, Long>()
+            defaultTags.forEach { tagName ->
+                val tagId = dao.insertGlobalTag(GlobalTagEntity(name = tagName))
+                if (tagId > 0) {
+                    tagIdMap[tagName] = tagId
+                } else {
+                    dao.getTagByName(tagName)?.let { tagIdMap[tagName] = it.id }
+                }
+            }
+
+            // Assign Tags to Initial Keywords
+            val keywordTagAssignments = listOf(
+                "Cardiology" to listOf("do ECG", "Chest Pain", "Palpitation", "Syncope", "Angina", "Hypertension", "Telmisartan", "Amlodipine"),
+                "Gastro" to listOf("Heart Burn", "Sucral O", "Pantop DSR", "GERD", "NSAID Gastritis", "Acid Peptic Disease", "Duodenal Ulcer"),
+                "Pulmo" to listOf("Bronchial Asthma", "Levosalbutamol", "Budecort Inhaler", "Deriphyllin", "Dry Cough"),
+                "ENT" to listOf("Oral Aphthous Ulcer", "Dry Cough"),
+                "Pedia" to listOf("Levosalbutamol", "Oral Aphthous Ulcer", "Sucral O"),
+                "General Med" to listOf("Type 2 DM", "Metformin", "Glimepiride", "Empagliflozin", "PCOS", "Spironolactone")
+            )
+
+            keywordTagAssignments.forEach { (tagName, kwList) ->
+                val tagId = tagIdMap[tagName]
+                if (tagId != null) {
+                    kwList.forEach { kwTitle ->
+                        val kwId = idMap[kwTitle]
+                        if (kwId != null) {
+                            dao.insertKeywordTag(KeywordTagCrossRef(keywordId = kwId, tagId = tagId))
+                        }
+                    }
                 }
             }
         }
