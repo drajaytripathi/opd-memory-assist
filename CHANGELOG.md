@@ -4,6 +4,25 @@ All notable changes, architectural updates, and release bumps are documented in 
 
 ---
 
+## [1.002] — 2026-10-29 (System Window Insets, Responsive Top Bar & New App Icon)
+
+### Added
+- **New Clinical Neural Network App Icon**:
+  - Replaced temporary icon with a custom-designed high-resolution emblem featuring a glowing neural synapse cluster fused into a modern medical Rx cross on deep dark slate background.
+  - Bicubic downscaled and deployed across all density mipmaps (`mdpi`, `hdpi`, `xhdpi`, `xxhdpi`, `xxxhdpi`).
+
+### Fixed
+- **Status Bar Collision & Overlap**:
+  - Edge-to-edge drawing on modern Android devices (Android 14/15) caused top navigation elements to sit behind the system status bar (overlapping clock, network, and battery indicators).
+  - Added `Modifier.statusBarsPadding()` with unified `DarkCard` background to the top bar container to guarantee clean separation below the system status bar.
+- **Top Action Bar Responsive Overflow**:
+  - Tightened touch bounds using `defaultMinSize(minWidth = 1.dp, minHeight = 1.dp)` and compact padding on action buttons (`All`, `Photo`, `Sync`, `Link`).
+  - Added `maxLines = 1` to prevent vertical wrapping/squishing of the `+ Link` button on narrow physical phone displays.
+- **Bottom Navigation Bar Insets**:
+  - Added `Modifier.navigationBarsPadding()` to `BottomStatusBar` so the system gesture pill/home buttons never obscure offline status and footer guidance text.
+
+---
+
 ## [1.001] — 2026-10-29 (Global Specialization Tags & App Icon Upgrade)
 
 ### Added

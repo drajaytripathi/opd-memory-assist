@@ -8,3 +8,6 @@
 /captures
 .externalNativeBuild
 .cxx
+*.apk
+/screen*.png
+/device_screen*.png
