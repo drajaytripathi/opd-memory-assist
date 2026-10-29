@@ -4,6 +4,29 @@ All notable changes, architectural updates, and release bumps are documented in 
 
 ---
 
+## [1.003] — 2026-10-29 (Reference Indications Database & Dual-Mode UI)
+
+### Added
+- **Verified Clinical Reference Indications Database**:
+  - Integrated **PharmacotherapyDB** (CC0 Public Domain, ~77 KB) curated and verified by 3 independent medical doctors.
+  - Parsed 1,160+ clinical disease-drug pairs into `reference_indications` Room SQLite table (Schema `v3` with `MIGRATION_2_3`).
+  - Strict clinical classification:
+    - **Class 1 (Disease-Modifying / `DM`)**: First-line interventions targeting disease etiology/pathophysiology.
+    - **Class 2 (Symptomatic / `SYM`)**: Second-line, palliative, and acute symptom relievers.
+  - Zero network reliance: 100% offline bundled asset with sub-millisecond SQLite index queries.
+- **Dual-Mode Segmented Tab Navigation (`[ My keywords ]` vs `[ Reference DB ]`)**:
+  - Top segmented switch directly underneath the top bar matching clinical mockups.
+  - Seamlessly toggles between personal associative clinical memory and verified scientific reference data.
+  - Live search inside Reference DB with disease and drug autocomplete suggestions.
+  - **One-Tap Link to My Keywords**: Tapping `[+ Link]` on any reference indication chip instantly imports both disease and drug into the user's personal OPD memory graph.
+- **Vinyasvastha Foundation About Section**:
+  - Added dedicated About & NGO modal dialog opened via top-bar sliders/tune icon.
+  - Spotlights **Vinyasvastha Foundation** (*"An NGO for better shared future tomorrow"*).
+  - One-click launcher for official website and donation portal at [`https://vinyasvastha.github.io`](https://vinyasvastha.github.io).
+  - Outlines privacy, offline-first design, and medical dataset attributions.
+
+---
+
 ## [1.002] — 2026-10-29 (System Window Insets, Responsive Top Bar & New App Icon)
 
 ### Added

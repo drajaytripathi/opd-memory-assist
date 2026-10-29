@@ -9,7 +9,7 @@ import com.vinyasvastha.opdmemory.service.ImageStorageManager
 class OPDMemoryApp : Application() {
 
     val database by lazy { KeywordDatabase.getInstance(this) }
-    val repository by lazy { KeywordRepository(database.keywordDao()) }
+    val repository by lazy { KeywordRepository(database.keywordDao(), database.referenceDao()) }
     val imageStorageManager by lazy { ImageStorageManager(this) }
     val backupManager by lazy { BackupManager(this, repository) }
 

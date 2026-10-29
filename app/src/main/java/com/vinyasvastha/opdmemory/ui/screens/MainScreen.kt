@@ -28,7 +28,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -56,6 +58,8 @@ import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.ui.screens.components.DirectConnectionsBox
 import com.vinyasvastha.opdmemory.ui.screens.components.GlobalTagsBar
 import com.vinyasvastha.opdmemory.ui.screens.components.IndirectClustersBox
+import com.vinyasvastha.opdmemory.ui.screens.components.ReferenceSection
+import com.vinyasvastha.opdmemory.ui.screens.dialogs.AboutDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AccentRed
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AllKeywordsDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.BackupDialog
@@ -71,10 +75,13 @@ import com.vinyasvastha.opdmemory.ui.theme.DarkBorder
 import com.vinyasvastha.opdmemory.ui.theme.DarkCard
 import com.vinyasvastha.opdmemory.ui.theme.TextMuted
 import com.vinyasvastha.opdmemory.ui.theme.TextPrimary
+import com.vinyasvastha.opdmemory.ui.viewmodel.MainTab
 import com.vinyasvastha.opdmemory.ui.viewmodel.OPDViewModel
 
 @Composable
 fun MainScreen(viewModel: OPDViewModel) {
+    val currentTab by viewModel.currentTab.collectAsState()
+    val showAboutDialog by viewModel.showAboutDialog.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val isDropdownOpen by viewModel.isSearchDropdownOpen.collectAsState()
     val focusedKeyword by viewModel.focusedKeyword.collectAsState()
@@ -94,6 +101,13 @@ fun MainScreen(viewModel: OPDViewModel) {
     val isBackupLoading by viewModel.isBackupLoading.collectAsState()
     val backupMessage by viewModel.backupMessage.collectAsState()
 
+    // Reference DB states
+    val referenceQuery by viewModel.referenceQuery.collectAsState()
+    val isReferenceDropdownOpen by viewModel.isReferenceDropdownOpen.collectAsState()
+    val selectedReferenceDisease by viewModel.selectedReferenceDisease.collectAsState()
+    val referenceSuggestions by viewModel.referenceSuggestions.collectAsState()
+    val referenceIndications by viewModel.referenceIndications.collectAsState()
+
     Scaffold(
         containerColor = DarkBackground,
         topBar = {
@@ -106,14 +120,21 @@ fun MainScreen(viewModel: OPDViewModel) {
                     onAllKeywordsClick = { viewModel.showAllKeywordsDialog.value = true },
                     onPhotoClick = { viewModel.showPhotoDialog.value = true },
                     onSyncClick = { viewModel.showBackupDialog.value = true },
+                    onAboutClick = { viewModel.showAboutDialog.value = true },
                     onLinkClick = { viewModel.showLinkDialog.value = true }
                 )
-                GlobalTagsBar(
-                    tags = globalTagsList,
-                    selectedTag = selectedGlobalTag,
-                    onSelectTag = { tag -> viewModel.selectGlobalTag(tag) },
-                    onAddTagClick = { viewModel.showCreateTagDialog.value = true }
+                SegmentedModeSwitch(
+                    currentTab = currentTab,
+                    onTabSelected = { viewModel.setMainTab(it) }
                 )
+                if (currentTab == MainTab.MY_KEYWORDS) {
+                    GlobalTagsBar(
+                        tags = globalTagsList,
+                        selectedTag = selectedGlobalTag,
+                        onSelectTag = { tag -> viewModel.selectGlobalTag(tag) },
+                        onAddTagClick = { viewModel.showCreateTagDialog.value = true }
+                    )
+                }
             }
         },
         bottomBar = {
@@ -125,95 +146,120 @@ fun MainScreen(viewModel: OPDViewModel) {
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 14.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Spacer(modifier = Modifier.height(60.dp)) // Space for the floating search bar
-
-                // Focus Keyword Banner
-                Row(
+            if (currentTab == MainTab.MY_KEYWORDS) {
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp)
+                        .verticalScroll(rememberScrollState())
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "FOCUS:",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = TextMuted,
-                            letterSpacing = 0.5.sp
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(AccentBlue.copy(alpha = 0.2f))
-                                .border(1.dp, AccentBlue.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 10.dp, vertical = 3.dp)
-                        ) {
+                    Spacer(modifier = Modifier.height(60.dp)) // Space for floating search bar
+
+                    // Focus Keyword Banner
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = focusedKeyword?.title ?: "Select a keyword",
-                                color = Color(0xFF60A5FA),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "FOCUS:",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = TextMuted,
+                                letterSpacing = 0.5.sp
                             )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(AccentBlue.copy(alpha = 0.2f))
+                                    .border(1.dp, AccentBlue.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 10.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = focusedKeyword?.title ?: "Select a keyword",
+                                    color = Color(0xFF60A5FA),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
+
+                        val totalIndirect = indirectClusters.values.sumOf { it.size }
+                        Text(
+                            text = "${directList.size} Direct · $totalIndirect Indirect",
+                            color = TextMuted,
+                            fontSize = 11.sp
+                        )
                     }
 
-                    val totalIndirect = indirectClusters.values.sumOf { it.size }
-                    Text(
-                        text = "${directList.size} Direct · $totalIndirect Indirect",
-                        color = TextMuted,
-                        fontSize = 11.sp
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Box 1: Direct Connections
+                    DirectConnectionsBox(
+                        focusedKeyword = focusedKeyword,
+                        directList = directList,
+                        onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
+                        onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected },
+                        onAddLinkClick = { viewModel.showLinkDialog.value = true }
                     )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Box 2: Indirect Connections (Clusters)
+                    IndirectClustersBox(
+                        clusters = indirectClusters,
+                        onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
+                        onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected }
+                    )
+
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-
-                // Box 1: Direct Connections
-                DirectConnectionsBox(
-                    focusedKeyword = focusedKeyword,
-                    directList = directList,
-                    onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
-                    onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected },
-                    onAddLinkClick = { viewModel.showLinkDialog.value = true }
+                // Google-Style Search Bar with Autocomplete Dropdown (Floats above content)
+                SearchBarSection(
+                    query = searchQuery,
+                    selectedTag = selectedGlobalTag,
+                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onClear = { viewModel.clearSearch() },
+                    isDropdownOpen = isDropdownOpen,
+                    suggestions = suggestions,
+                    onSelectSuggestion = { selected -> viewModel.selectKeyword(selected) },
+                    onAddNewKeyword = { name ->
+                        viewModel.selectKeyword(KeywordEntity(title = name))
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .zIndex(10f)
                 )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Box 2: Indirect Connections (Clusters)
-                IndirectClustersBox(
-                    clusters = indirectClusters,
-                    onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
-                    onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected }
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
+            } else {
+                // Reference DB Mode
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    ReferenceSection(
+                        query = referenceQuery,
+                        onQueryChange = { viewModel.onReferenceQueryChanged(it) },
+                        onClearQuery = { viewModel.onReferenceQueryChanged("") },
+                        isDropdownOpen = isReferenceDropdownOpen,
+                        suggestions = referenceSuggestions,
+                        onSelectSuggestion = { viewModel.selectReferenceDisease(it) },
+                        selectedDisease = selectedReferenceDisease,
+                        indications = referenceIndications,
+                        onImportToKeywords = { disease, drug ->
+                            viewModel.importReferenceIndicationToKeywords(disease, drug)
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
             }
-
-            // Google-Style Search Bar with Autocomplete Dropdown (Floats above content)
-            SearchBarSection(
-                query = searchQuery,
-                selectedTag = selectedGlobalTag,
-                onQueryChange = { viewModel.onSearchQueryChanged(it) },
-                onClear = { viewModel.clearSearch() },
-                isDropdownOpen = isDropdownOpen,
-                suggestions = suggestions,
-                onSelectSuggestion = { selected -> viewModel.selectKeyword(selected) },
-                onAddNewKeyword = { name ->
-                    viewModel.selectKeyword(KeywordEntity(title = name))
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .zIndex(10f)
-            )
         }
     }
 
@@ -274,6 +320,12 @@ fun MainScreen(viewModel: OPDViewModel) {
             onSaveTag = { name -> viewModel.createGlobalTag(name) }
         )
     }
+
+    if (showAboutDialog) {
+        AboutDialog(
+            onDismiss = { viewModel.showAboutDialog.value = false }
+        )
+    }
 }
 
 @Composable
@@ -281,6 +333,7 @@ private fun TopAppBar(
     onAllKeywordsClick: () -> Unit,
     onPhotoClick: () -> Unit,
     onSyncClick: () -> Unit,
+    onAboutClick: () -> Unit,
     onLinkClick: () -> Unit
 ) {
     Row(
@@ -312,7 +365,7 @@ private fun TopAppBar(
             }
             Spacer(modifier = Modifier.width(5.dp))
             Text(
-                text = "OPD Memory",
+                text = "OPD Drugs",
                 color = TextPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
@@ -379,6 +432,22 @@ private fun TopAppBar(
                 Text("Sync", color = AccentEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
+            // About & Foundation Information
+            Button(
+                onClick = onAboutClick,
+                colors = ButtonDefaults.buttonColors(containerColor = DarkBorder.copy(alpha = 0.6f)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Tune,
+                    contentDescription = "About",
+                    tint = TextPrimary,
+                    modifier = Modifier.size(13.dp)
+                )
+            }
+
             // + Link Action
             Button(
                 onClick = onLinkClick,
@@ -396,6 +465,70 @@ private fun TopAppBar(
                 Spacer(modifier = Modifier.width(3.dp))
                 Text("Link", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
+        }
+    }
+}
+
+@Composable
+private fun SegmentedModeSwitch(
+    currentTab: MainTab,
+    onTabSelected: (MainTab) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(DarkBackground)
+            .border(1.dp, DarkBorder, RoundedCornerShape(12.dp))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        val isMySelected = currentTab == MainTab.MY_KEYWORDS
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (isMySelected) AccentBlue.copy(alpha = 0.25f) else Color.Transparent)
+                .border(
+                    if (isMySelected) 1.dp else 0.dp,
+                    if (isMySelected) AccentBlue.copy(alpha = 0.6f) else Color.Transparent,
+                    RoundedCornerShape(9.dp)
+                )
+                .clickable { onTabSelected(MainTab.MY_KEYWORDS) }
+                .padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "My keywords",
+                color = if (isMySelected) TextPrimary else TextMuted,
+                fontSize = 13.sp,
+                fontWeight = if (isMySelected) FontWeight.Bold else FontWeight.Medium
+            )
+        }
+
+        val isRefSelected = currentTab == MainTab.REFERENCE_DB
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (isRefSelected) AccentBlue.copy(alpha = 0.25f) else Color.Transparent)
+                .border(
+                    if (isRefSelected) 1.dp else 0.dp,
+                    if (isRefSelected) AccentBlue.copy(alpha = 0.6f) else Color.Transparent,
+                    RoundedCornerShape(9.dp)
+                )
+                .clickable { onTabSelected(MainTab.REFERENCE_DB) }
+                .padding(vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "Reference DB",
+                color = if (isRefSelected) TextPrimary else TextMuted,
+                fontSize = 13.sp,
+                fontWeight = if (isRefSelected) FontWeight.Bold else FontWeight.Medium
+            )
         }
     }
 }

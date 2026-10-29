@@ -4,33 +4,56 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.vinyasvastha.opdmemory.data.dao.KeywordDao
+import com.vinyasvastha.opdmemory.data.dao.ReferenceDao
 import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordLinkEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordTagCrossRef
+import com.vinyasvastha.opdmemory.data.entity.ReferenceIndicationEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 
 @Database(
     entities = [
         KeywordEntity::class,
         KeywordLinkEntity::class,
         GlobalTagEntity::class,
-        KeywordTagCrossRef::class
+        KeywordTagCrossRef::class,
+        ReferenceIndicationEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class KeywordDatabase : RoomDatabase() {
 
     abstract fun keywordDao(): KeywordDao
+    abstract fun referenceDao(): ReferenceDao
 
     companion object {
         @Volatile
         private var INSTANCE: KeywordDatabase? = null
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `reference_indications` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `disease_name` TEXT NOT NULL,
+                        `drug_name` TEXT NOT NULL,
+                        `indication_class` TEXT NOT NULL,
+                        `description` TEXT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reference_indications_disease_name` ON `reference_indications` (`disease_name`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_reference_indications_drug_name` ON `reference_indications` (`drug_name`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_reference_indications_disease_name_drug_name_indication_class` ON `reference_indications` (`disease_name`, `drug_name`, `indication_class`)")
+            }
+        }
 
         fun getInstance(context: Context): KeywordDatabase {
             return INSTANCE ?: synchronized(this) {
@@ -39,23 +62,56 @@ abstract class KeywordDatabase : RoomDatabase() {
                     KeywordDatabase::class.java,
                     "opd_memory.db"
                 )
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
-                    .addCallback(DatabaseCallback())
+                    .addCallback(DatabaseCallback(context.applicationContext))
                     .build()
                 INSTANCE = instance
                 instance
             }
         }
 
-        private class DatabaseCallback : Callback() {
+        private class DatabaseCallback(private val appContext: Context) : Callback() {
             override fun onCreate(db: SupportSQLiteDatabase) {
                 super.onCreate(db)
-                // Pre-populate with initial OPD clinical examples
                 CoroutineScope(Dispatchers.IO).launch {
                     INSTANCE?.let { database ->
                         populateInitialClinicalData(database.keywordDao())
+                        populateReferenceDatabase(appContext, database.referenceDao())
                     }
                 }
+            }
+
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                super.onOpen(db)
+                CoroutineScope(Dispatchers.IO).launch {
+                    INSTANCE?.let { database ->
+                        populateReferenceDatabase(appContext, database.referenceDao())
+                    }
+                }
+            }
+        }
+
+        private suspend fun populateReferenceDatabase(context: Context, referenceDao: ReferenceDao) {
+            try {
+                if (referenceDao.getCount() > 0) return
+                val jsonString = context.assets.open("reference_indications.json").bufferedReader().use { it.readText() }
+                val jsonArray = JSONArray(jsonString)
+                val list = mutableListOf<ReferenceIndicationEntity>()
+                for (i in 0 until jsonArray.length()) {
+                    val obj = jsonArray.getJSONObject(i)
+                    list.add(
+                        ReferenceIndicationEntity(
+                            diseaseName = obj.getString("diseaseName"),
+                            drugName = obj.getString("drugName"),
+                            indicationClass = obj.getString("indicationClass"),
+                            description = if (obj.has("description") && !obj.isNull("description")) obj.getString("description") else null
+                        )
+                    )
+                }
+                referenceDao.insertAll(list)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
         }
 

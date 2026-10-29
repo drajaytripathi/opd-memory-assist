@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
+import com.vinyasvastha.opdmemory.data.entity.ReferenceIndicationEntity
 import com.vinyasvastha.opdmemory.data.model.IndirectConnection
 import com.vinyasvastha.opdmemory.data.repository.KeywordRepository
 import com.vinyasvastha.opdmemory.service.BackupManager
@@ -23,6 +24,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+enum class MainTab {
+    MY_KEYWORDS,
+    REFERENCE_DB
+}
 
 class OPDViewModel(
     private val repository: KeywordRepository,
@@ -98,6 +104,8 @@ class OPDViewModel(
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Dialog & UI Visibility states
+    val currentTab = MutableStateFlow(MainTab.MY_KEYWORDS)
+    val showAboutDialog = MutableStateFlow(false)
     val showLinkDialog = MutableStateFlow(false)
     val showPhotoDialog = MutableStateFlow(false)
     val showBackupDialog = MutableStateFlow(false)
@@ -106,6 +114,66 @@ class OPDViewModel(
     val photoViewerKeyword = MutableStateFlow<KeywordEntity?>(null)
     val backupMessage = MutableStateFlow<String?>(null)
     val isBackupLoading = MutableStateFlow(false)
+
+    // Reference Database State (PharmacotherapyDB)
+    private val _referenceQuery = MutableStateFlow("")
+    val referenceQuery: StateFlow<String> = _referenceQuery.asStateFlow()
+
+    private val _isReferenceDropdownOpen = MutableStateFlow(false)
+    val isReferenceDropdownOpen: StateFlow<Boolean> = _isReferenceDropdownOpen.asStateFlow()
+
+    private val _selectedReferenceDisease = MutableStateFlow<String?>("Gastroesophageal Reflux Disease (GERD)")
+    val selectedReferenceDisease: StateFlow<String?> = _selectedReferenceDisease.asStateFlow()
+
+    private val _referenceSuggestions = MutableStateFlow<List<String>>(emptyList())
+    val referenceSuggestions: StateFlow<List<String>> = _referenceSuggestions.asStateFlow()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val referenceIndications: StateFlow<List<ReferenceIndicationEntity>> = _selectedReferenceDisease
+        .flatMapLatest { disease ->
+            if (disease == null || disease.isBlank()) {
+                flowOf(emptyList())
+            } else {
+                repository.getIndicationsForDisease(disease)
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allReferenceDiseases: StateFlow<List<String>> = repository.getAllReferenceDiseases()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setMainTab(tab: MainTab) {
+        currentTab.value = tab
+    }
+
+    fun onReferenceQueryChanged(query: String) {
+        _referenceQuery.value = query
+        _isReferenceDropdownOpen.value = query.isNotBlank()
+        viewModelScope.launch {
+            if (query.isNotBlank()) {
+                val matches = repository.getMatchingReferenceDiseases(query)
+                _referenceSuggestions.value = matches
+            } else {
+                _referenceSuggestions.value = emptyList()
+            }
+        }
+    }
+
+    fun selectReferenceDisease(disease: String) {
+        _selectedReferenceDisease.value = disease
+        _referenceQuery.value = disease
+        _isReferenceDropdownOpen.value = false
+    }
+
+    fun closeReferenceDropdown() {
+        _isReferenceDropdownOpen.value = false
+    }
+
+    fun importReferenceIndicationToKeywords(diseaseName: String, drugName: String) {
+        viewModelScope.launch {
+            repository.linkKeywords(diseaseName, drugName)
+            backupMessage.value = "Linked '$drugName' to '$diseaseName' in My Keywords"
+        }
+    }
 
     init {
         // Try focusing initial keyword "Heart Burn"

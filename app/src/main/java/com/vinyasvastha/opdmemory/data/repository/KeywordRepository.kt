@@ -1,10 +1,12 @@
 package com.vinyasvastha.opdmemory.data.repository
 
 import com.vinyasvastha.opdmemory.data.dao.KeywordDao
+import com.vinyasvastha.opdmemory.data.dao.ReferenceDao
 import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordLinkEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordTagCrossRef
+import com.vinyasvastha.opdmemory.data.entity.ReferenceIndicationEntity
 import com.vinyasvastha.opdmemory.data.model.IndirectConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -12,7 +14,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-class KeywordRepository(private val dao: KeywordDao) {
+class KeywordRepository(
+    private val dao: KeywordDao,
+    private val referenceDao: ReferenceDao
+) {
 
     fun searchKeywords(query: String): Flow<List<KeywordEntity>> {
         val pattern = "%${query.trim()}%"
@@ -252,5 +257,33 @@ class KeywordRepository(private val dao: KeywordDao) {
             }
             dao.insertKeywordTags(tagLinkList)
         }
+    }
+
+    // ==========================================
+    // Reference Database Methods (PharmacotherapyDB)
+    // ==========================================
+
+    fun searchReference(query: String): Flow<List<ReferenceIndicationEntity>> {
+        return referenceDao.searchAny(query.trim())
+    }
+
+    fun getIndicationsForDisease(disease: String): Flow<List<ReferenceIndicationEntity>> {
+        return referenceDao.getIndicationsForDisease(disease.trim())
+    }
+
+    fun getIndicationsForDrug(drug: String): Flow<List<ReferenceIndicationEntity>> {
+        return referenceDao.getIndicationsForDrug(drug.trim())
+    }
+
+    suspend fun getMatchingReferenceDiseases(query: String): List<String> = withContext(Dispatchers.IO) {
+        referenceDao.getMatchingDiseases(query.trim())
+    }
+
+    suspend fun getMatchingReferenceDrugs(query: String): List<String> = withContext(Dispatchers.IO) {
+        referenceDao.getMatchingDrugs(query.trim())
+    }
+
+    fun getAllReferenceDiseases(): Flow<List<String>> {
+        return referenceDao.getAllDiseases()
     }
 }
