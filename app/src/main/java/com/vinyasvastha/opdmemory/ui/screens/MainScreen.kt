@@ -1,5 +1,11 @@
 package com.vinyasvastha.opdmemory.ui.screens
 
+import com.vinyasvastha.opdmemory.ui.screens.components.ViewerSearchBar
+import com.vinyasvastha.opdmemory.ui.screens.components.MyKeywordsViewer
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.imePadding
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,17 +61,13 @@ import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.filled.FormatListBulleted
 import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
 import com.vinyasvastha.opdmemory.data.entity.KeywordEntity
-import com.vinyasvastha.opdmemory.ui.screens.components.DirectConnectionsBox
 import com.vinyasvastha.opdmemory.ui.screens.components.GlobalTagsBar
-import com.vinyasvastha.opdmemory.ui.screens.components.IndirectClustersBox
 import com.vinyasvastha.opdmemory.ui.screens.components.ReferenceSection
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AboutDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AccentRed
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.AllKeywordsDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.BackupDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.CreateTagDialog
-import com.vinyasvastha.opdmemory.ui.screens.dialogs.LinkKeywordDialog
-import com.vinyasvastha.opdmemory.ui.screens.dialogs.PhotoCaptureDialog
 import com.vinyasvastha.opdmemory.ui.screens.dialogs.PhotoViewerDialog
 import com.vinyasvastha.opdmemory.ui.theme.AccentAmber
 import com.vinyasvastha.opdmemory.ui.theme.AccentBlue
@@ -87,10 +89,14 @@ fun MainScreen(viewModel: OPDViewModel) {
     val focusedKeyword by viewModel.focusedKeyword.collectAsState()
     val suggestions by viewModel.autocompleteSuggestions.collectAsState()
     val directList by viewModel.directConnections.collectAsState()
-    val indirectClusters by viewModel.indirectClusters.collectAsState()
+    val indirectLinks by viewModel.indirectLinks.collectAsState()
+    val trail by viewModel.trail.collectAsState()
+    val focusedTags by viewModel.focusedTags.collectAsState()
+    val pinnedKeywords by viewModel.pinnedKeywords.collectAsState()
+    val recentKeywords by viewModel.recentKeywords.collectAsState()
+    val editorDraft by viewModel.editorDraft.collectAsState()
+    val isSavingEntry by viewModel.isSavingEntry.collectAsState()
 
-    val showLinkDialog by viewModel.showLinkDialog.collectAsState()
-    val showPhotoDialog by viewModel.showPhotoDialog.collectAsState()
     val showBackupDialog by viewModel.showBackupDialog.collectAsState()
     val showAllKeywordsDialog by viewModel.showAllKeywordsDialog.collectAsState()
     val allKeywordsList by viewModel.allKeywords.collectAsState()
@@ -108,6 +114,25 @@ fun MainScreen(viewModel: OPDViewModel) {
     val referenceSuggestions by viewModel.referenceSuggestions.collectAsState()
     val referenceIndications by viewModel.referenceIndications.collectAsState()
 
+    val draft = editorDraft
+    if (draft != null) {
+        key(draft) {
+            CreateEntryScreen(
+                draft = draft,
+                allTags = globalTagsList,
+                isSaving = isSavingEntry,
+                viewModel = viewModel
+            )
+        }
+        return
+    }
+
+    BackHandler(enabled = currentTab == MainTab.MY_KEYWORDS && (focusedKeyword != null || isDropdownOpen)) {
+        viewModel.onBack()
+    }
+    val viewerScroll = rememberScrollState()
+    LaunchedEffect(focusedKeyword?.id) { viewerScroll.scrollTo(0) }
+
     Scaffold(
         containerColor = DarkBackground,
         topBar = {
@@ -118,10 +143,9 @@ fun MainScreen(viewModel: OPDViewModel) {
             ) {
                 TopAppBar(
                     onAllKeywordsClick = { viewModel.showAllKeywordsDialog.value = true },
-                    onPhotoClick = { viewModel.showPhotoDialog.value = true },
                     onSyncClick = { viewModel.showBackupDialog.value = true },
                     onAboutClick = { viewModel.showAboutDialog.value = true },
-                    onLinkClick = { viewModel.showLinkDialog.value = true }
+                    onNewEntryClick = { viewModel.openCreateEntry() }
                 )
                 SegmentedModeSwitch(
                     currentTab = currentTab,
@@ -138,7 +162,25 @@ fun MainScreen(viewModel: OPDViewModel) {
             }
         },
         bottomBar = {
-            BottomStatusBar()
+            if (currentTab == MainTab.MY_KEYWORDS) {
+                ViewerSearchBar(
+                    query = searchQuery,
+                    selectedTag = selectedGlobalTag,
+                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onClear = { viewModel.clearSearch() },
+                    isDropdownOpen = isDropdownOpen,
+                    suggestions = suggestions,
+                    onSelectSuggestion = { selected -> viewModel.selectKeyword(selected) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(DarkBackground)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            } else {
+                BottomStatusBar()
+            }
         }
     ) { paddingValues ->
         Box(
@@ -151,91 +193,29 @@ fun MainScreen(viewModel: OPDViewModel) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 14.dp)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(viewerScroll)
                 ) {
-                    Spacer(modifier = Modifier.height(60.dp)) // Space for floating search bar
-
-                    // Focus Keyword Banner
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "FOCUS:",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = TextMuted,
-                                letterSpacing = 0.5.sp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(AccentBlue.copy(alpha = 0.2f))
-                                    .border(1.dp, AccentBlue.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = focusedKeyword?.title ?: "Select a keyword",
-                                    color = Color(0xFF60A5FA),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-
-                        val totalIndirect = indirectClusters.values.sumOf { it.size }
-                        Text(
-                            text = "${directList.size} Direct · $totalIndirect Indirect",
-                            color = TextMuted,
-                            fontSize = 11.sp
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    // Box 1: Direct Connections
-                    DirectConnectionsBox(
-                        focusedKeyword = focusedKeyword,
+                    Spacer(modifier = Modifier.height(10.dp))
+                    MyKeywordsViewer(
+                        focused = focusedKeyword,
+                        trail = trail,
+                        focusedTags = focusedTags,
                         directList = directList,
-                        onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
-                        onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected },
-                        onAddLinkClick = { viewModel.showLinkDialog.value = true }
+                        indirectLinks = indirectLinks,
+                        pinned = pinnedKeywords,
+                        recent = recentKeywords,
+                        allKeywords = allKeywordsList,
+                        selectedTag = selectedGlobalTag,
+                        onOpen = { selected -> viewModel.selectKeyword(selected) },
+                        onOpenId = { id -> viewModel.selectKeywordById(id) },
+                        onHome = { viewModel.goHome() },
+                        onTogglePinned = { viewModel.togglePinned() },
+                        onEdit = { keyword -> viewModel.openEditEntry(keyword) },
+                        onViewPhoto = { keyword -> viewModel.photoViewerKeyword.value = keyword },
+                        onCreateEntry = { viewModel.openCreateEntry() }
                     )
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Box 2: Indirect Connections (Clusters)
-                    IndirectClustersBox(
-                        clusters = indirectClusters,
-                        onKeywordClick = { selected -> viewModel.selectKeyword(selected) },
-                        onPhotoClick = { selected -> viewModel.photoViewerKeyword.value = selected }
-                    )
-
                     Spacer(modifier = Modifier.height(24.dp))
                 }
-
-                // Google-Style Search Bar with Autocomplete Dropdown (Floats above content)
-                SearchBarSection(
-                    query = searchQuery,
-                    selectedTag = selectedGlobalTag,
-                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
-                    onClear = { viewModel.clearSearch() },
-                    isDropdownOpen = isDropdownOpen,
-                    suggestions = suggestions,
-                    onSelectSuggestion = { selected -> viewModel.selectKeyword(selected) },
-                    onAddNewKeyword = { name ->
-                        viewModel.selectKeyword(KeywordEntity(title = name))
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
-                        .zIndex(10f)
-                )
             } else {
                 // Reference DB Mode
                 Column(
@@ -264,23 +244,6 @@ fun MainScreen(viewModel: OPDViewModel) {
     }
 
     // Dialogs
-    if (showLinkDialog) {
-        LinkKeywordDialog(
-            initialKeywordA = focusedKeyword?.title ?: "",
-            onDismiss = { viewModel.showLinkDialog.value = false },
-            onSaveLink = { a, b -> viewModel.linkKeywords(a, b) }
-        )
-    }
-
-    if (showPhotoDialog) {
-        PhotoCaptureDialog(
-            initialKeyword = focusedKeyword?.title ?: "",
-            onGetTempCameraUri = { viewModel.getTempCameraUri() },
-            onDismiss = { viewModel.showPhotoDialog.value = false },
-            onSavePhoto = { title, uri -> viewModel.createAndLinkPhoto(title, uri) }
-        )
-    }
-
     if (photoViewerKeyword != null) {
         PhotoViewerDialog(
             keyword = photoViewerKeyword!!,
@@ -331,11 +294,11 @@ fun MainScreen(viewModel: OPDViewModel) {
 @Composable
 private fun TopAppBar(
     onAllKeywordsClick: () -> Unit,
-    onPhotoClick: () -> Unit,
     onSyncClick: () -> Unit,
     onAboutClick: () -> Unit,
-    onLinkClick: () -> Unit
+    onNewEntryClick: () -> Unit
 ) {
+    val compact = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 6.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -375,7 +338,7 @@ private fun TopAppBar(
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // List All Keywords (Tugged up in Red)
@@ -384,52 +347,32 @@ private fun TopAppBar(
                 colors = ButtonDefaults.buttonColors(containerColor = AccentRed),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                contentPadding = compact
             ) {
                 Icon(
                     imageVector = Icons.Default.FormatListBulleted,
                     contentDescription = "List All",
                     tint = Color.White,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
-                Text("All", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
-
-            // Camera / Photo Action
-            Button(
-                onClick = onPhotoClick,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentAmber.copy(alpha = 0.2f)),
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.CameraAlt,
-                    contentDescription = null,
-                    tint = AccentAmber,
-                    modifier = Modifier.size(13.dp)
-                )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Photo", color = AccentAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("All", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
             // Sync / Backup Action
             Button(
                 onClick = onSyncClick,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald.copy(alpha = 0.2f)),
+                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue.copy(alpha = 0.2f)),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                contentPadding = compact
             ) {
                 Icon(
                     imageVector = Icons.Default.CloudDone,
-                    contentDescription = null,
-                    tint = AccentEmerald,
-                    modifier = Modifier.size(13.dp)
+                    contentDescription = "Backup",
+                    tint = Color(0xFF60A5FA),
+                    modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(3.dp))
-                Text("Sync", color = AccentEmerald, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
             // About & Foundation Information
@@ -438,32 +381,32 @@ private fun TopAppBar(
                 colors = ButtonDefaults.buttonColors(containerColor = DarkBorder.copy(alpha = 0.6f)),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                contentPadding = compact
             ) {
                 Icon(
                     imageVector = Icons.Default.Tune,
                     contentDescription = "About",
                     tint = TextPrimary,
-                    modifier = Modifier.size(13.dp)
+                    modifier = Modifier.size(14.dp)
                 )
             }
 
-            // + Link Action
+            // The only way into creating: opens the separate Create new entry screen
             Button(
-                onClick = onLinkClick,
-                colors = ButtonDefaults.buttonColors(containerColor = AccentBlue),
+                onClick = onNewEntryClick,
+                colors = ButtonDefaults.buttonColors(containerColor = AccentEmerald),
                 shape = RoundedCornerShape(8.dp),
                 modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 7.dp, vertical = 4.dp)
+                contentPadding = compact
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = null,
-                    tint = TextPrimary,
-                    modifier = Modifier.size(13.dp)
+                    tint = Color.Black,
+                    modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(3.dp))
-                Text("Link", color = TextPrimary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text("New entry", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -529,127 +472,6 @@ private fun SegmentedModeSwitch(
                 fontSize = 13.sp,
                 fontWeight = if (isRefSelected) FontWeight.Bold else FontWeight.Medium
             )
-        }
-    }
-}
-
-@Composable
-private fun SearchBarSection(
-    query: String,
-    selectedTag: GlobalTagEntity?,
-    onQueryChange: (String) -> Unit,
-    onClear: () -> Unit,
-    isDropdownOpen: Boolean,
-    suggestions: List<KeywordEntity>,
-    onSelectSuggestion: (KeywordEntity) -> Unit,
-    onAddNewKeyword: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val placeholderText = if (selectedTag != null) {
-        "Search inside ${selectedTag.name}..."
-    } else {
-        "Search disease, drug, sign, symptom..."
-    }
-
-    Column(modifier = modifier) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(placeholderText, color = TextMuted, fontSize = 13.sp) },
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = "Search", tint = TextMuted, modifier = Modifier.size(18.dp))
-            },
-            trailingIcon = {
-                if (query.isNotBlank()) {
-                    IconButton(onClick = onClear) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = TextMuted, modifier = Modifier.size(18.dp))
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = DarkCard,
-                unfocusedContainerColor = DarkCard,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = AccentBlue,
-                unfocusedBorderColor = DarkBorder
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        // Dropdown Suggestions
-        if (isDropdownOpen) {
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = DarkCard),
-                border = androidx.compose.foundation.BorderStroke(1.dp, DarkBorder),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-            ) {
-                if (suggestions.isEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "No match for \"$query\"",
-                            color = TextMuted,
-                            fontSize = 12.sp
-                        )
-                        Text(
-                            text = "+ Add to Memory",
-                            color = AccentBlue,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { onAddNewKeyword(query) }
-                        )
-                    }
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 220.dp)) {
-                        items(suggestions) { item ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectSuggestion(item) }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Default.Search,
-                                        contentDescription = null,
-                                        tint = TextMuted,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = item.title,
-                                        color = TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                }
-
-                                if (!item.imagePath.isNullOrBlank()) {
-                                    Icon(
-                                        imageVector = Icons.Default.CameraAlt,
-                                        contentDescription = "Has Photo",
-                                        tint = AccentAmber,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

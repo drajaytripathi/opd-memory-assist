@@ -16,8 +16,14 @@ data class KeywordEntity(
     val title: String,
     @ColumnInfo(name = "image_path")
     val imagePath: String? = null,
+    // Shown to the user as the keyword's "Description"
     @ColumnInfo(name = "notes")
     val notes: String? = null,
     @ColumnInfo(name = "created_at")
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "pinned", defaultValue = "0")
+    val pinned: Boolean = false,
+    // 0 = never opened; drives the Recent list on the home screen
+    @ColumnInfo(name = "last_opened_at", defaultValue = "0")
+    val lastOpenedAt: Long = 0
 )

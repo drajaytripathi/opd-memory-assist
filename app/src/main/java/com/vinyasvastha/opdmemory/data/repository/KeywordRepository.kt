@@ -89,6 +89,75 @@ class KeywordRepository(
         Pair(idA, idB)
     }
 
+    fun getPinnedKeywords(): Flow<List<KeywordEntity>> = dao.getPinnedKeywords()
+
+    fun getRecentKeywords(): Flow<List<KeywordEntity>> = dao.getRecentKeywords()
+
+    fun observeKeyword(id: Long): Flow<KeywordEntity?> = dao.observeKeyword(id)
+
+    suspend fun setPinned(id: Long, pinned: Boolean) = withContext(Dispatchers.IO) {
+        dao.setPinned(id, pinned)
+    }
+
+    suspend fun markOpened(id: Long) = withContext(Dispatchers.IO) {
+        dao.setLastOpened(id, System.currentTimeMillis())
+    }
+
+    suspend fun getDirectLinkedKeywordsSnapshot(nodeId: Long): List<KeywordEntity> = withContext(Dispatchers.IO) {
+        dao.getDirectLinkedKeywordsSnapshot(nodeId)
+    }
+
+    suspend fun getTagsForKeywordSnapshot(keywordId: Long): List<GlobalTagEntity> = withContext(Dispatchers.IO) {
+        dao.getTagsForKeywordSnapshot(keywordId)
+    }
+
+    /**
+     * Saves everything the Create / Edit entry screen holds, in one go.
+     * [originalId] is null for a new entry. [linkTitles] and [tagIds] are the complete
+     * wanted sets: links and tags not listed are removed, missing link targets are created.
+     * Returns the entry's id, or -1 when [title] already belongs to another entry.
+     */
+    suspend fun saveEntry(
+        originalId: Long?,
+        title: String,
+        description: String,
+        linkTitles: List<String>,
+        tagIds: Set<Long>,
+        newImagePath: String?
+    ): Long = withContext(Dispatchers.IO) {
+        val cleanTitle = title.trim()
+        val cleanNotes = description.trim().ifBlank { null }
+        val clash = dao.getKeywordByTitle(cleanTitle)
+        if (clash != null && clash.id != originalId) return@withContext -1L
+
+        val id = if (originalId == null) {
+            dao.insertKeyword(KeywordEntity(title = cleanTitle, notes = cleanNotes, imagePath = newImagePath))
+        } else {
+            val current = dao.getKeywordById(originalId) ?: return@withContext -1L
+            dao.updateKeyword(
+                current.copy(title = cleanTitle, notes = cleanNotes, imagePath = newImagePath ?: current.imagePath)
+            )
+            originalId
+        }
+
+        val wanted = linkTitles.map { it.trim() }.filter { it.isNotBlank() && !it.equals(cleanTitle, ignoreCase = true) }
+        val wantedIds = wanted.map { name ->
+            dao.getKeywordByTitle(name)?.id ?: dao.insertKeyword(KeywordEntity(title = name))
+        }.toSet()
+        dao.getDirectLinkedKeywordsSnapshot(id).forEach { old ->
+            if (old.id !in wantedIds) dao.deleteLink(id, old.id)
+        }
+        wantedIds.forEach { other ->
+            if (other > 0 && other != id && !dao.linkExists(id, other)) {
+                dao.insertLink(KeywordLinkEntity(nodeAId = id, nodeBId = other))
+            }
+        }
+
+        dao.clearTagsForKeyword(id)
+        dao.insertKeywordTags(tagIds.map { KeywordTagCrossRef(keywordId = id, tagId = it) })
+        id
+    }
+
     suspend fun attachImageToKeyword(title: String, imagePath: String): Long = withContext(Dispatchers.IO) {
         val trimmed = title.trim()
         val existing = dao.getKeywordByTitle(trimmed)
@@ -167,6 +236,7 @@ class KeywordRepository(
             obj.put("image_path", k.imagePath ?: JSONObject.NULL)
             obj.put("notes", k.notes ?: JSONObject.NULL)
             obj.put("created_at", k.createdAt)
+            obj.put("pinned", k.pinned)
             keywordsArray.put(obj)
         }
         root.put("keywords", keywordsArray)
@@ -220,7 +290,8 @@ class KeywordRepository(
             val imagePath = if (obj.isNull("image_path")) null else obj.getString("image_path")
             val notes = if (obj.isNull("notes")) null else obj.getString("notes")
             val createdAt = obj.optLong("created_at", System.currentTimeMillis())
-            keywordList.add(KeywordEntity(id = id, title = title, imagePath = imagePath, notes = notes, createdAt = createdAt))
+            val pinned = obj.optBoolean("pinned", false)
+            keywordList.add(KeywordEntity(id = id, title = title, imagePath = imagePath, notes = notes, createdAt = createdAt, pinned = pinned))
         }
         dao.insertKeywords(keywordList)
 

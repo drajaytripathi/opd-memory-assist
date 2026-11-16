@@ -16,7 +16,12 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface KeywordDao {
 
-    @Query("SELECT * FROM keywords WHERE title LIKE :queryPattern ORDER BY title ASC LIMIT 30")
+    // Title matches first, then matches found only in the description
+    @Query("""
+        SELECT * FROM keywords
+        WHERE title LIKE :queryPattern OR notes LIKE :queryPattern
+        ORDER BY (title LIKE :queryPattern) DESC, title ASC LIMIT 30
+    """)
     fun searchKeywords(queryPattern: String): Flow<List<KeywordEntity>>
 
     @Query("SELECT * FROM keywords ORDER BY title ASC")
@@ -70,6 +75,32 @@ interface KeywordDao {
         ORDER BY direct.title ASC, indirect.title ASC
     """)
     fun getIndirectClusters(rootId: Long): Flow<List<IndirectConnection>>
+
+    @Query("SELECT * FROM keywords WHERE id = :id LIMIT 1")
+    fun observeKeyword(id: Long): Flow<KeywordEntity?>
+
+    @Query("SELECT * FROM keywords WHERE pinned = 1 ORDER BY title ASC")
+    fun getPinnedKeywords(): Flow<List<KeywordEntity>>
+
+    @Query("SELECT * FROM keywords WHERE last_opened_at > 0 ORDER BY last_opened_at DESC LIMIT 8")
+    fun getRecentKeywords(): Flow<List<KeywordEntity>>
+
+    @Query("UPDATE keywords SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: Long, pinned: Boolean)
+
+    @Query("UPDATE keywords SET last_opened_at = :time WHERE id = :id")
+    suspend fun setLastOpened(id: Long, time: Long)
+
+    @Query("""
+        SELECT DISTINCT k.* FROM keywords k
+        INNER JOIN keyword_links l ON (
+            (l.node_a_id = :nodeId AND l.node_b_id = k.id) OR
+            (l.node_b_id = :nodeId AND l.node_a_id = k.id)
+        )
+        WHERE k.id != :nodeId
+        ORDER BY k.title ASC
+    """)
+    suspend fun getDirectLinkedKeywordsSnapshot(nodeId: Long): List<KeywordEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertKeyword(keyword: KeywordEntity): Long
@@ -162,8 +193,8 @@ interface KeywordDao {
     @Query("""
         SELECT k.* FROM keywords k
         INNER JOIN keyword_tag_links kt ON kt.keyword_id = k.id
-        WHERE kt.tag_id = :tagId AND k.title LIKE :queryPattern
-        ORDER BY k.title ASC LIMIT 30
+        WHERE kt.tag_id = :tagId AND (k.title LIKE :queryPattern OR k.notes LIKE :queryPattern)
+        ORDER BY (k.title LIKE :queryPattern) DESC, k.title ASC LIMIT 30
     """)
     fun searchKeywordsInTag(tagId: Long, queryPattern: String): Flow<List<KeywordEntity>>
 

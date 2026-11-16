@@ -26,7 +26,7 @@ import org.json.JSONArray
         KeywordTagCrossRef::class,
         ReferenceIndicationEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class KeywordDatabase : RoomDatabase() {
@@ -55,6 +55,14 @@ abstract class KeywordDatabase : RoomDatabase() {
             }
         }
 
+        // v4 (app 1.004): Pinned and Recent for the home screen. Existing rows are kept.
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `keywords` ADD COLUMN `pinned` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `keywords` ADD COLUMN `last_opened_at` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): KeywordDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -62,8 +70,9 @@ abstract class KeywordDatabase : RoomDatabase() {
                     KeywordDatabase::class.java,
                     "opd_memory.db"
                 )
-                    .addMigrations(MIGRATION_2_3)
-                    .fallbackToDestructiveMigration()
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    // Never wipe user data on an upgrade; only the pre-release v1 schema has no migration
+                    .fallbackToDestructiveMigrationFrom(1)
                     .addCallback(DatabaseCallback(context.applicationContext))
                     .build()
                 INSTANCE = instance

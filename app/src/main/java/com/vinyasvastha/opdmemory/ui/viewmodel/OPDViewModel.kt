@@ -1,5 +1,6 @@
 package com.vinyasvastha.opdmemory.ui.viewmodel
 
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -25,25 +26,59 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** What the Create / Edit entry screen starts from. [id] is null for a new entry. */
+data class EntryDraft(
+    val id: Long? = null,
+    val title: String = "",
+    val description: String = "",
+    val links: List<String> = emptyList(),
+    val tagIds: Set<Long> = emptySet(),
+    val imagePath: String? = null
+)
+
 enum class MainTab {
     MY_KEYWORDS,
     REFERENCE_DB
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class OPDViewModel(
     private val repository: KeywordRepository,
     private val imageStorageManager: ImageStorageManager,
     private val backupManager: BackupManager
 ) : ViewModel() {
 
-    private val _searchQuery = MutableStateFlow("Heart Burn")
+    private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _isSearchDropdownOpen = MutableStateFlow(false)
     val isSearchDropdownOpen: StateFlow<Boolean> = _isSearchDropdownOpen.asStateFlow()
 
+    // null = home screen (Pinned / Recent / all keywords)
     private val _focusedKeyword = MutableStateFlow<KeywordEntity?>(null)
     val focusedKeyword: StateFlow<KeywordEntity?> = _focusedKeyword.asStateFlow()
+
+    // Keywords opened one after another, oldest first; the last one is the focused keyword
+    private val _trail = MutableStateFlow<List<KeywordEntity>>(emptyList())
+    val trail: StateFlow<List<KeywordEntity>> = _trail.asStateFlow()
+
+    val pinnedKeywords: StateFlow<List<KeywordEntity>> = repository.getPinnedKeywords()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentKeywords: StateFlow<List<KeywordEntity>> = repository.getRecentKeywords()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val focusedTags: StateFlow<List<GlobalTagEntity>> = _focusedKeyword
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else repository.getTagsForKeyword(id)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // Create / Edit entry screen: non-null while it is open
+    val editorDraft = MutableStateFlow<EntryDraft?>(null)
+    val isSavingEntry = MutableStateFlow(false)
 
     // Global Specialization Tags
     private val _selectedGlobalTag = MutableStateFlow<GlobalTagEntity?>(null)
@@ -79,18 +114,14 @@ class OPDViewModel(
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    // Box 2: Indirect Connections (2-hop clusters), grouped by the direct connecting keyword
+    // 2-hop rows for the focused keyword; the screen splits them into Shared links and Indirect groups
     @OptIn(ExperimentalCoroutinesApi::class)
-    val indirectClusters: StateFlow<Map<String, List<IndirectConnection>>> = _focusedKeyword
-        .flatMapLatest { focused ->
-            if (focused == null) {
-                flowOf(emptyMap())
-            } else {
-                repository.getIndirectClusters(focused.id).map { list ->
-                    list.groupBy { it.directKeywordTitle }
-                }
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    val indirectLinks: StateFlow<List<IndirectConnection>> = _focusedKeyword
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else repository.getIndirectClusters(id)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // All keywords list for directory view, filtered by tag if selected
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -106,8 +137,6 @@ class OPDViewModel(
     // Dialog & UI Visibility states
     val currentTab = MutableStateFlow(MainTab.MY_KEYWORDS)
     val showAboutDialog = MutableStateFlow(false)
-    val showLinkDialog = MutableStateFlow(false)
-    val showPhotoDialog = MutableStateFlow(false)
     val showBackupDialog = MutableStateFlow(false)
     val showAllKeywordsDialog = MutableStateFlow(false)
     val showCreateTagDialog = MutableStateFlow(false)
@@ -176,12 +205,18 @@ class OPDViewModel(
     }
 
     init {
-        // Try focusing initial keyword "Heart Burn"
+        // Keep the focused keyword fresh when it is pinned, edited or deleted elsewhere
         viewModelScope.launch {
-            val initial = repository.getKeywordByTitle("Heart Burn")
-            if (initial != null) {
-                _focusedKeyword.value = initial
-            }
+            _focusedKeyword
+                .map { it?.id }
+                .distinctUntilChanged()
+                .flatMapLatest { id -> if (id == null) flowOf(null) else repository.observeKeyword(id).map { id to it } }
+                .collect { pair ->
+                    if (pair == null) return@collect
+                    val (id, fresh) = pair
+                    if (_focusedKeyword.value?.id != id) return@collect
+                    if (fresh == null) goHome() else _focusedKeyword.value = fresh
+                }
         }
     }
 
@@ -191,9 +226,130 @@ class OPDViewModel(
     }
 
     fun selectKeyword(keyword: KeywordEntity) {
-        _searchQuery.value = keyword.title
-        _focusedKeyword.value = keyword
+        _searchQuery.value = ""
         _isSearchDropdownOpen.value = false
+        _focusedKeyword.value = keyword
+        val at = _trail.value.indexOfFirst { it.id == keyword.id }
+        _trail.value = if (at >= 0) _trail.value.take(at + 1) else _trail.value + keyword
+        viewModelScope.launch { repository.markOpened(keyword.id) }
+    }
+
+    fun selectKeywordById(id: Long) {
+        viewModelScope.launch {
+            repository.getKeywordById(id)?.let { selectKeyword(it) }
+        }
+    }
+
+    fun goHome() {
+        _focusedKeyword.value = null
+        _trail.value = emptyList()
+        _searchQuery.value = ""
+        _isSearchDropdownOpen.value = false
+    }
+
+    /** Phone Back button. Returns false when there is nothing left to step back from. */
+    fun onBack(): Boolean {
+        when {
+            editorDraft.value != null -> editorDraft.value = null
+            _isSearchDropdownOpen.value -> clearSearch()
+            _trail.value.size > 1 -> {
+                val shorter = _trail.value.dropLast(1)
+                _trail.value = shorter
+                _focusedKeyword.value = shorter.last()
+            }
+            _focusedKeyword.value != null -> goHome()
+            else -> return false
+        }
+        return true
+    }
+
+    fun togglePinned() {
+        val current = _focusedKeyword.value ?: return
+        viewModelScope.launch { repository.setPinned(current.id, !current.pinned) }
+    }
+
+    // ---- Create / Edit entry screen ----
+
+    fun openCreateEntry() {
+        editorDraft.value = EntryDraft(tagIds = setOfNotNull(_selectedGlobalTag.value?.id))
+    }
+
+    fun openEditEntry(keyword: KeywordEntity) {
+        viewModelScope.launch {
+            val fresh = repository.getKeywordById(keyword.id) ?: return@launch
+            editorDraft.value = EntryDraft(
+                id = fresh.id,
+                title = fresh.title,
+                description = fresh.notes.orEmpty(),
+                links = repository.getDirectLinkedKeywordsSnapshot(fresh.id).map { it.title },
+                tagIds = repository.getTagsForKeywordSnapshot(fresh.id).map { it.id }.toSet(),
+                imagePath = fresh.imagePath
+            )
+        }
+    }
+
+    fun closeEditor() {
+        editorDraft.value = null
+    }
+
+    suspend fun findEntryByTitle(title: String): KeywordEntity? =
+        if (title.isBlank()) null else repository.getKeywordByTitle(title)
+
+    suspend fun suggestTitles(query: String): List<String> =
+        if (query.isBlank()) emptyList()
+        else repository.searchKeywords(query).firstOrNull().orEmpty().map { it.title }
+
+    /** Saves the entry, then closes the editor and shows the entry in the viewer. */
+    fun saveEntry(
+        id: Long?,
+        title: String,
+        description: String,
+        links: List<String>,
+        tagIds: Set<Long>,
+        newPhoto: Uri?,
+        onDuplicateTitle: () -> Unit
+    ) {
+        if (title.isBlank() || isSavingEntry.value) return
+        viewModelScope.launch {
+            isSavingEntry.value = true
+            try {
+                val clash = repository.getKeywordByTitle(title)
+                if (clash != null && clash.id != id) {
+                    onDuplicateTitle()
+                    return@launch
+                }
+                val imagePath = newPhoto?.let { imageStorageManager.saveAndCompressImage(it) }
+                val savedId = repository.saveEntry(id, title, description, links, tagIds, imagePath)
+                val saved = if (savedId > 0) repository.getKeywordById(savedId) else null
+                if (saved == null) {
+                    onDuplicateTitle()
+                    return@launch
+                }
+                editorDraft.value = null
+                currentTab.value = MainTab.MY_KEYWORDS
+                _trail.value = emptyList()
+                selectKeyword(saved)
+            } finally {
+                isSavingEntry.value = false
+            }
+        }
+    }
+
+    fun createTagInEditor(name: String, onCreated: (Long) -> Unit) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val tagId = repository.createGlobalTag(name)
+            if (tagId > 0) onCreated(tagId)
+        }
+    }
+
+    fun deleteEntry(id: Long) {
+        viewModelScope.launch {
+            editorDraft.value = null
+            repository.deleteKeyword(id)
+            if (_focusedKeyword.value?.id == id) goHome()
+            else _trail.value = _trail.value.filter { it.id != id }
+        }
     }
 
     fun clearSearch() {
@@ -203,14 +359,7 @@ class OPDViewModel(
 
     fun selectGlobalTag(tag: GlobalTagEntity?) {
         _selectedGlobalTag.value = tag
-        if (tag != null) {
-            viewModelScope.launch {
-                val tagKeywords = repository.getKeywordsInTag(tag.id).firstOrNull() ?: emptyList()
-                if (tagKeywords.isNotEmpty()) {
-                    selectKeyword(tagKeywords.first())
-                }
-            }
-        }
+        goHome()
     }
 
     fun createGlobalTag(name: String) {
@@ -228,40 +377,11 @@ class OPDViewModel(
         _isSearchDropdownOpen.value = false
     }
 
-    fun linkKeywords(keywordA: String, keywordB: String) {
-        viewModelScope.launch {
-            if (keywordA.isNotBlank() && keywordB.isNotBlank()) {
-                val (idA, _) = repository.linkKeywords(keywordA, keywordB)
-                val updatedA = repository.getKeywordById(idA)
-                if (updatedA != null) {
-                    _focusedKeyword.value = updatedA
-                    _searchQuery.value = updatedA.title
-                }
-                showLinkDialog.value = false
-            }
-        }
-    }
-
-    fun createAndLinkPhoto(keywordName: String, sourceUri: Uri) {
-        viewModelScope.launch {
-            val savedPath = imageStorageManager.saveAndCompressImage(sourceUri)
-            val keywordId = repository.attachImageToKeyword(keywordName, savedPath)
-            val updated = repository.getKeywordById(keywordId)
-            if (updated != null) {
-                _focusedKeyword.value = updated
-                _searchQuery.value = updated.title
-            }
-            showPhotoDialog.value = false
-        }
-    }
-
     fun deleteKeyword(id: Long) {
         viewModelScope.launch {
             repository.deleteKeyword(id)
-            if (_focusedKeyword.value?.id == id) {
-                _focusedKeyword.value = null
-                _searchQuery.value = ""
-            }
+            if (_focusedKeyword.value?.id == id) goHome()
+            else _trail.value = _trail.value.filter { it.id != id }
         }
     }
 
@@ -290,9 +410,7 @@ class OPDViewModel(
             when (val res = backupManager.importFromLocalUri(uri)) {
                 is BackupResult.Success -> {
                     backupMessage.value = res.message
-                    // Refresh current focus
-                    val first = repository.getKeywordByTitle(_searchQuery.value)
-                    _focusedKeyword.value = first
+                    goHome()
                 }
                 is BackupResult.Error -> {
                     backupMessage.value = "Error: ${res.error}"
