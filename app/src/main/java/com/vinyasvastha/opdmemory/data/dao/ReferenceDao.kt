@@ -1,5 +1,6 @@
 package com.vinyasvastha.opdmemory.data.dao
 
+import com.vinyasvastha.opdmemory.data.model.ReferenceDiseaseCount
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -27,6 +28,12 @@ interface ReferenceDao {
 
     @Query("SELECT DISTINCT disease_name FROM reference_indications ORDER BY disease_name ASC")
     fun getAllDiseases(): Flow<List<String>>
+
+    @Query("""
+        SELECT disease_name AS name, COUNT(*) AS cnt FROM reference_indications
+        GROUP BY disease_name ORDER BY disease_name COLLATE NOCASE ASC
+    """)
+    fun getDiseaseCounts(): Flow<List<ReferenceDiseaseCount>>
 
     @Query("SELECT COUNT(*) FROM reference_indications")
     suspend fun getCount(): Int

@@ -1,5 +1,7 @@
 package com.vinyasvastha.opdmemory.ui.viewmodel
 
+import com.vinyasvastha.opdmemory.data.model.ReferenceSelection
+import com.vinyasvastha.opdmemory.data.model.ReferenceDiseaseCount
 import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.lifecycle.ViewModel
@@ -151,46 +153,74 @@ class OPDViewModel(
     private val _isReferenceDropdownOpen = MutableStateFlow(false)
     val isReferenceDropdownOpen: StateFlow<Boolean> = _isReferenceDropdownOpen.asStateFlow()
 
-    private val _selectedReferenceDisease = MutableStateFlow<String?>("Gastroesophageal Reflux Disease (GERD)")
-    val selectedReferenceDisease: StateFlow<String?> = _selectedReferenceDisease.asStateFlow()
+    // null = the reference home: shortcuts and every condition A-Z
+    private val _referenceSelection = MutableStateFlow<ReferenceSelection?>(null)
+    val referenceSelection: StateFlow<ReferenceSelection?> = _referenceSelection.asStateFlow()
 
-    private val _referenceSuggestions = MutableStateFlow<List<String>>(emptyList())
-    val referenceSuggestions: StateFlow<List<String>> = _referenceSuggestions.asStateFlow()
+    // Earlier selections, for the phone Back button
+    private val referenceBackStack = ArrayDeque<ReferenceSelection>()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val referenceIndications: StateFlow<List<ReferenceIndicationEntity>> = _selectedReferenceDisease
-        .flatMapLatest { disease ->
-            if (disease == null || disease.isBlank()) {
-                flowOf(emptyList())
-            } else {
-                repository.getIndicationsForDisease(disease)
+    private val _referenceSuggestions = MutableStateFlow<List<ReferenceSelection>>(emptyList())
+    val referenceSuggestions: StateFlow<List<ReferenceSelection>> = _referenceSuggestions.asStateFlow()
+
+    val referenceIndications: StateFlow<List<ReferenceIndicationEntity>> = _referenceSelection
+        .flatMapLatest { sel ->
+            when {
+                sel == null -> flowOf(emptyList())
+                sel.isDrug -> repository.getIndicationsForDrug(sel.name)
+                else -> repository.getIndicationsForDisease(sel.name)
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val allReferenceDiseases: StateFlow<List<String>> = repository.getAllReferenceDiseases()
+    val referenceDiseaseCounts: StateFlow<List<ReferenceDiseaseCount>> = repository.getReferenceDiseaseCounts()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     fun setMainTab(tab: MainTab) {
         currentTab.value = tab
     }
 
+    /** Suggests both conditions and drugs; names starting with the typed text come first. */
     fun onReferenceQueryChanged(query: String) {
         _referenceQuery.value = query
         _isReferenceDropdownOpen.value = query.isNotBlank()
         viewModelScope.launch {
-            if (query.isNotBlank()) {
-                val matches = repository.getMatchingReferenceDiseases(query)
-                _referenceSuggestions.value = matches
-            } else {
+            if (query.isBlank()) {
                 _referenceSuggestions.value = emptyList()
+                return@launch
             }
+            val q = query.trim()
+            val diseases = repository.getMatchingReferenceDiseases(q).map { ReferenceSelection(it, isDrug = false) }
+            val drugs = repository.getMatchingReferenceDrugs(q).map { ReferenceSelection(it, isDrug = true) }
+            if (_referenceQuery.value != query) return@launch
+            _referenceSuggestions.value = (diseases + drugs)
+                .sortedWith(compareBy({ !it.name.startsWith(q, ignoreCase = true) }, { it.name.lowercase() }))
+                .take(20)
         }
     }
 
-    fun selectReferenceDisease(disease: String) {
-        _selectedReferenceDisease.value = disease
-        _referenceQuery.value = disease
+    fun selectReference(selection: ReferenceSelection) {
+        _referenceSelection.value?.let { if (it != selection) referenceBackStack.addLast(it) }
+        _referenceSelection.value = selection
+        _referenceQuery.value = ""
         _isReferenceDropdownOpen.value = false
+    }
+
+    fun referenceHome() {
+        referenceBackStack.clear()
+        _referenceSelection.value = null
+        _referenceQuery.value = ""
+        _isReferenceDropdownOpen.value = false
+    }
+
+    /** Phone Back button inside the Reference DB tab. Returns false when already on its home. */
+    fun onReferenceBack(): Boolean {
+        when {
+            _isReferenceDropdownOpen.value -> onReferenceQueryChanged("")
+            referenceBackStack.isNotEmpty() -> _referenceSelection.value = referenceBackStack.removeLast()
+            _referenceSelection.value != null -> referenceHome()
+            else -> return false
+        }
+        return true
     }
 
     fun closeReferenceDropdown() {

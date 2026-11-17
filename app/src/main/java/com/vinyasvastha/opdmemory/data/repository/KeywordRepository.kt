@@ -1,5 +1,6 @@
 package com.vinyasvastha.opdmemory.data.repository
 
+import com.vinyasvastha.opdmemory.data.model.ReferenceDiseaseCount
 import com.vinyasvastha.opdmemory.data.dao.KeywordDao
 import com.vinyasvastha.opdmemory.data.dao.ReferenceDao
 import com.vinyasvastha.opdmemory.data.entity.GlobalTagEntity
@@ -353,6 +354,8 @@ class KeywordRepository(
     suspend fun getMatchingReferenceDrugs(query: String): List<String> = withContext(Dispatchers.IO) {
         referenceDao.getMatchingDrugs(query.trim())
     }
+
+    fun getReferenceDiseaseCounts(): Flow<List<ReferenceDiseaseCount>> = referenceDao.getDiseaseCounts()
 
     fun getAllReferenceDiseases(): Flow<List<String>> {
         return referenceDao.getAllDiseases()

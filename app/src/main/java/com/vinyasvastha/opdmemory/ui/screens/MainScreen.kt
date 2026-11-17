@@ -110,7 +110,8 @@ fun MainScreen(viewModel: OPDViewModel) {
     // Reference DB states
     val referenceQuery by viewModel.referenceQuery.collectAsState()
     val isReferenceDropdownOpen by viewModel.isReferenceDropdownOpen.collectAsState()
-    val selectedReferenceDisease by viewModel.selectedReferenceDisease.collectAsState()
+    val referenceSelection by viewModel.referenceSelection.collectAsState()
+    val referenceDiseaseCounts by viewModel.referenceDiseaseCounts.collectAsState()
     val referenceSuggestions by viewModel.referenceSuggestions.collectAsState()
     val referenceIndications by viewModel.referenceIndications.collectAsState()
 
@@ -130,7 +131,12 @@ fun MainScreen(viewModel: OPDViewModel) {
     BackHandler(enabled = currentTab == MainTab.MY_KEYWORDS && (focusedKeyword != null || isDropdownOpen)) {
         viewModel.onBack()
     }
+    BackHandler(enabled = currentTab == MainTab.REFERENCE_DB && (referenceSelection != null || isReferenceDropdownOpen)) {
+        viewModel.onReferenceBack()
+    }
     val viewerScroll = rememberScrollState()
+    val referenceScroll = rememberScrollState()
+    LaunchedEffect(referenceSelection) { referenceScroll.scrollTo(0) }
     LaunchedEffect(focusedKeyword?.id) { viewerScroll.scrollTo(0) }
 
     Scaffold(
@@ -222,7 +228,7 @@ fun MainScreen(viewModel: OPDViewModel) {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(referenceScroll)
                 ) {
                     ReferenceSection(
                         query = referenceQuery,
@@ -230,9 +236,11 @@ fun MainScreen(viewModel: OPDViewModel) {
                         onClearQuery = { viewModel.onReferenceQueryChanged("") },
                         isDropdownOpen = isReferenceDropdownOpen,
                         suggestions = referenceSuggestions,
-                        onSelectSuggestion = { viewModel.selectReferenceDisease(it) },
-                        selectedDisease = selectedReferenceDisease,
+                        selection = referenceSelection,
                         indications = referenceIndications,
+                        diseaseCounts = referenceDiseaseCounts,
+                        onSelect = { viewModel.selectReference(it) },
+                        onHome = { viewModel.referenceHome() },
                         onImportToKeywords = { disease, drug ->
                             viewModel.importReferenceIndicationToKeywords(disease, drug)
                         }
