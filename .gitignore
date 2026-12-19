@@ -11,3 +11,9 @@
 *.apk
 /screen*.png
 /device_screen*.png
+
+# Local only, never upload
+HANDOFF.md
+google-services.json
+*.keystore
+*.jks
